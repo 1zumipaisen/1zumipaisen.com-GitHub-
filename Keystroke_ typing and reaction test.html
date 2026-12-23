@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Keystroke: typing and reaction test</title>
+<meta name="claude:search" content="A typing speed test with a custom time limit, text file import and background music, plus a reaction time test where you tap when the pad turns green. Black, blue and grey design.">
+<style>
+:root{--bg:#000;--panel:#14171c;--line:#353b46;--grey:#8b929e;--text:#e4e7ec;--blue:#3b82f6;box-sizing:border-box;color-scheme:dark;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:24px 16px}
+h1{margin:0 0 16px;font-size:2rem;color:var(--blue)}
+nav,.row,.stats{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,input,textarea,.file{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:9px 14px}
+button,.file{cursor:pointer}
+button[aria-pressed=true],.primary{background:var(--blue);border-color:var(--blue);color:#000;font-weight:600}
+:focus-visible,.file:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+section{margin-top:20px}
+#time{width:90px}
+#passage{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;height:11rem;overflow:auto;font:1.2rem/1.8 ui-monospace,monospace;color:var(--grey);white-space:pre-wrap;position:relative}
+.ok{color:var(--blue)}.bad{color:#000;background:var(--grey)}.cur{border-bottom:3px solid var(--text)}
+textarea{width:100%;margin:10px 0;resize:vertical}
+.stats{margin:14px 0;gap:28px;color:var(--grey)}
+.stats b{display:block;font-size:2rem;color:var(--text)}
+audio{width:100%;margin-top:10px}
+#pad{width:100%;height:55vh;min-height:260px;font-size:1.6rem;touch-action:manipulation;user-select:none}
+#pad.wait{background:#1d3a70}
+#pad.go{background:#22c55e;color:#000;font-weight:700}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Keystroke</h1>
+<nav>
+<button id="tabType" aria-pressed="true">Typing test</button>
+<button id="tabReact" aria-pressed="false">Reaction test</button>
+</nav>
+
+<section id="typing">
+<div class="row">
+<label>Time limit (seconds) <input id="time" type="number" min="5" max="3600" value="60"></label>
+<label class="file">Import text file<input id="textFile" type="file" accept=".txt,.md,text/plain"></label>
+<label class="file">Import music<input id="musicFile" type="file" accept="audio/*"></label>
+</div>
+<audio id="player" controls loop hidden></audio>
+<div class="stats">
+<span><b id="left">60</b>seconds left</span>
+<span><b id="wpm">0</b>words per minute</span>
+<span><b id="acc">100%</b>accuracy</span>
+</div>
+<div id="passage"></div>
+<textarea id="input" rows="3" placeholder="Start typing here. The timer starts on your first key." autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+<div class="row"><button id="restart" class="primary">Restart test</button><span id="msg" role="status"></span></div>
+</section>
+
+<section id="reaction" hidden>
+<button id="pad">Tap to start</button>
+<p id="best">Best: none yet</p>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let text = "Practice makes progress. Keep your eyes on the screen, relax your shoulders, and let your fingers find a steady rhythm. Accuracy comes first, and speed will follow. A calm typist makes fewer mistakes than a rushed one, so breathe and type each word with care.";
+let timer = null, end = 0, limit = 60, done = false;
+
+function reset(){
+  clearInterval(timer); timer = null; done = false;
+  limit = Math.min(3600, Math.max(5, Math.round(+$("time").value) || 60));
+  $("time").value = limit; $("left").textContent = limit;
+  $("wpm").textContent = 0; $("acc").textContent = "100%"; $("msg").textContent = "";
+  $("input").value = ""; $("input").disabled = false;
+  $("passage").replaceChildren(...[...text].map(c => {
+    const s = document.createElement("span"); s.textContent = c; return s;
+  }));
+  $("passage").firstChild.className = "cur";
+  $("passage").scrollTop = 0;
+}
+
+function score(){
+  const typed = $("input").value, spans = $("passage").children;
+  let right = 0;
+  for (let i = 0; i < spans.length; i++){
+    const hit = typed[i] === text[i];
+    spans[i].className = i < typed.length ? (hit ? "ok" : "bad") : i === typed.length ? "cur" : "";
+    if (i < typed.length && hit) right++;
+  }
+  const seconds = Math.max(1, limit - Math.max(0, end - Date.now()) / 1000);
+  $("wpm").textContent = Math.round(right / 5 / (seconds / 60));
+  $("acc").textContent = (typed.length ? Math.round(right / typed.length * 100) : 100) + "%";
+  const cur = spans[typed.length];
+  if (cur) $("passage").scrollTop = cur.offsetTop - 60;
+}
+
+function finish(reason){
+  score(); clearInterval(timer); done = true;
+  $("input").disabled = true; $("msg").textContent = reason;
+  $("player").pause();
+}
+
+$("input").addEventListener("input", () => {
+  if (done) return;
+  if (!timer){
+    end = Date.now() + limit * 1000;
+    if ($("player").src) $("player").play().catch(() => {});
+    timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      $("left").textContent = left;
+      if (!left) finish("Time’s up."); else score();
+    }, 200);
+  }
+  score();
+  if ($("input").value.length >= text.length) finish("You finished the text.");
+});
+$("restart").onclick = () => { reset(); $("input").focus(); };
+$("time").onchange = reset;
+
+$("textFile").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const content = (await file.text()).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().slice(0, 5000);
+  e.target.value = "";
+  if (!content){ $("msg").textContent = "That file has no text. Choose a .txt file with words in it."; return; }
+  text = content; reset();
+  $("msg").textContent = "Loaded " + file.name;
+};
+$("musicFile").onchange = e => {
+  const file = e.target.files[0]; if (!file) return;
+  if ($("player").src) URL.revokeObjectURL($("player").src);
+  $("player").src = URL.createObjectURL(file);
+  $("player").hidden = false;
+  $("msg").textContent = "Music loaded. It plays when you start typing.";
+};
+
+// Reaction test
+let state = "idle", wait, shown, best = Infinity;
+function pad(cls, label){ $("pad").className = cls; $("pad").textContent = label; }
+function press(){
+  if (state === "idle"){
+    state = "wait"; pad("wait", "Wait for green…");
+    wait = setTimeout(() => { state = "go"; pad("go", "Tap now!"); shown = performance.now(); }, 1500 + Math.random() * 3500);
+  } else if (state === "wait"){
+    clearTimeout(wait); state = "idle"; pad("", "Too soon. Tap to try again.");
+  } else {
+    const ms = Math.round(performance.now() - shown);
+    best = Math.min(best, ms); state = "idle";
+    pad("", ms + " ms. Tap to go again.");
+    $("best").textContent = "Best: " + best + " ms";
+  }
+}
+$("pad").addEventListener("pointerdown", press);
+$("pad").addEventListener("keydown", e => {
+  if ((e.key === " " || e.key === "Enter") && !e.repeat){ e.preventDefault(); press(); }
+});
+
+function show(typing){
+  $("typing").hidden = !typing; $("reaction").hidden = typing;
+  $("tabType").setAttribute("aria-pressed", typing);
+  $("tabReact").setAttribute("aria-pressed", !typing);
+  clearTimeout(wait); state = "idle"; pad("", "Tap to start");
+  if (!typing && timer && !done) reset();
+}
+$("tabType").onclick = () => show(true);
+$("tabReact").onclick = () => show(false);
+reset();
+</script>
+</body>
+</html>
